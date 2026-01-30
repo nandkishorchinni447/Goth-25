@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brain Reactor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body{
+  margin:0;
+  font-family:Segoe UI, Roboto, sans-serif;
+  background:linear-gradient(180deg,#0f172a,#1e293b);
+  color:#fff;
+  text-align:center;
+}
+.hidden{display:none}
+button{
+  padding:14px 22px;
+  border:none;
+  border-radius:14px;
+  background:#2563eb;
+  color:#fff;
+  font-size:16px;
+  margin:10px;
+  cursor:pointer;
+}
+button:active{transform:scale(.97)}
+.container{max-width:420px;margin:auto;padding:20px}
+.options{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+  margin-top:20px;
+}
+.option{
+  background:#1e40af;
+  padding:16px;
+  border-radius:14px;
+  font-size:18px;
+}
+.option.correct{background:#16a34a}
+.option.wrong{background:#dc2626}
+.timer{
+  height:6px;
+  background:#334155;
+  border-radius:10px;
+  overflow:hidden;
+  margin-top:12px;
+}
+.timerFill{
+  height:100%;
+  background:#22c55e;
+  width:100%;
+}
+.sprinkle{
+  position:fixed;
+  width:6px;
+  height:6px;
+  background:#38bdf8;
+  animation:fall 2s linear forwards;
+}
+@keyframes fall{
+  to{transform:translateY(100vh);opacity:0}
+}
+</style>
+</head>
+
+<body>
+
+<div class="container" id="home">
+  <h1>🧠 Brain Reactor</h1>
+  <p>Train speed • focus • logic</p>
+  <button onclick="startSolo()">Solo Mode</button>
+  <button onclick="startFriend()">Friend Mode</button>
+  <p style="opacity:.6">Personal Best: <span id="pb">0</span></p>
+</div>
+
+<div class="container hidden" id="game">
+  <h2 id="modeTitle"></h2>
+  <p id="roundInfo"></p>
+  <h1 id="question"></h1>
+
+  <div class="timer"><div class="timerFill" id="timerFill"></div></div>
+
+  <div class="options" id="options"></div>
+
+  <p>Score: <span id="score">0</span> | Accuracy: <span id="accuracy">100%</span></p>
+</div>
+
+<div class="container hidden" id="between">
+  <h2 id="betweenText"></h2>
+</div>
+
+<div class="container hidden" id="result">
+  <h2 id="resultText"></h2>
+  <button onclick="startFriend()">Play Friend Mode Again</button>
+  <button onclick="goHome()">Home</button>
+</div>
+
+<script>
+let mode="solo";
+let round=0, score=0, correct=0, total=0;
+let timer, timeLeft=3000;
+let currentAnswer;
+let startTime;
+let totalTimeUsed=0;
+let pb=localStorage.getItem("pb")||0;
+document.getElementById("pb").textContent=pb;
+
+let friendData=[{},{},];
+let currentPlayer=0;
+
+function goHome(){
+  clearInterval(timer);
+  hideAll();
+  document.getElementById("home").classList.remove("hidden");
+}
+
+function hideAll(){
+  document.querySelectorAll(".container").forEach(c=>c.classList.add("hidden"));
+}
+
+function startSolo(){
+  mode="solo";
+  round=0;score=0;correct=0;total=0;
+  hideAll();
+  document.getElementById("game").classList.remove("hidden");
+  document.getElementById("modeTitle").textContent="Solo Mode";
+  nextQuestion();
+}
+
+function startFriend(){
+  mode="friend";
+  friendData=[{},{}];
+  currentPlayer=0;
+  startFriendRound();
+}
+
+function startFriendRound(){
+  round=0;score=0;correct=0;total=0;totalTimeUsed=0;
+  hideAll();
+  document.getElementById("game").classList.remove("hidden");
+  document.getElementById("modeTitle").textContent="Friend Mode: Player "+(currentPlayer+1);
+  nextQuestion();
+}
+
+function nextQuestion(){
+  round++;
+  document.getElementById("roundInfo").textContent=
+    mode==="solo"?"Round "+round:"Round "+round+" / 7";
+
+  let max=round<5?10:round<10?20:50;
+  let a=Math.floor(Math.random()*max)+1;
+  let b=Math.floor(Math.random()*max)+1;
+  currentAnswer=a+b;
+  document.getElementById("question").textContent=`${a} + ${b}`;
+
+  let opts=[currentAnswer,
+    currentAnswer+Math.floor(Math.random()*3)+1,
+    currentAnswer-Math.floor(Math.random()*3)-1,
+    currentAnswer+Math.floor(Math.random()*6)+2
+  ].sort(()=>Math.random()-0.5);
+
+  let optBox=document.getElementById("options");
+  optBox.innerHTML="";
+  opts.forEach(v=>{
+    let d=document.createElement("div");
+    d.className="option";
+    d.textContent=v;
+    d.onclick=()=>select(v,d);
+    optBox.appendChild(d);
+  });
+
+  startTimer();
+}
+
+function startTimer(){
+  clearInterval(timer);
+  timeLeft=3000;
+  startTime=Date.now();
+  let fill=document.getElementById("timerFill");
+  fill.style.width="100%";
+
+  timer=setInterval(()=>{
+    timeLeft-=50;
+    fill.style.width=(timeLeft/3000*100)+"%";
+    if(timeLeft<=0){
+      clearInterval(timer);
+      endRound(false);
+    }
+  },50);
+}
+
+function select(val,el){
+  clearInterval(timer);
+  let used=Date.now()-startTime;
+  totalTimeUsed+=used;
+  total++;
+  if(val===currentAnswer){
+    el.classList.add("correct");
+    correct++;
+    score+=round>=5?20:10;
+    updateStats();
+    setTimeout(()=>nextStep(),300);
+  }else{
+    el.classList.add("wrong");
+    endRound(false);
+  }
+}
+
+function nextStep(){
+  if(mode==="friend" && round>=7){
+    saveFriend();
+  }else{
+    nextQuestion();
+  }
+}
+
+function endRound(win){
+  if(mode==="solo"){
+    finishSolo();
+  }else{
+    saveFriend();
+  }
+}
+
+function finishSolo(){
+  hideAll();
+  if(score>pb){
+    pb=score;
+    localStorage.setItem("pb",pb);
+    sprinkle();
+  }
+  document.getElementById("pb").textContent=pb;
+  document.getElementById("home").classList.remove("hidden");
+}
+
+function saveFriend(){
+  friendData[currentPlayer]={
+    score,correct,total,totalTimeUsed
+  };
+  hideAll();
+  document.getElementById("between").classList.remove("hidden");
+
+  if(currentPlayer===0){
+    document.getElementById("betweenText").textContent="Friend 2 starts in 5 seconds";
+    setTimeout(()=>{
+      currentPlayer=1;
+      startFriendRound();
+    },5000);
+  }else{
+    decideWinner();
+  }
+}
+
+function decideWinner(){
+  hideAll();
+  let p1=friendData[0], p2=friendData[1];
+  let a1=p1.correct/p1.total;
+  let a2=p2.correct/p2.total;
+
+  let winner="Draw";
+  if(a1!==a2) winner=a1>a2?"Player 1 Wins":"Player 2 Wins";
+  else if(p1.totalTimeUsed!==p2.totalTimeUsed)
+    winner=p1.totalTimeUsed<p2.totalTimeUsed?"Player 1 Wins":"Player 2 Wins";
+
+  document.getElementById("resultText").textContent=winner;
+  document.getElementById("result").classList.remove("hidden");
+  sprinkle();
+}
+
+function updateStats(){
+  document.getElementById("score").textContent=score;
+  document.getElementById("accuracy").textContent=
+    Math.round(correct/total*100)+"%";
+}
+
+function sprinkle(){
+  for(let i=0;i<150;i++){
+    let s=document.createElement("div");
+    s.className="sprinkle";
+    s.style.left=Math.random()*100+"vw";
+    s.style.top="-10px";
+    document.body.appendChild(s);
+    setTimeout(()=>s.remove(),2000);
+  }
+}
+</script>
+
+</body>
+</html>
